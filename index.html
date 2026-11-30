@@ -176,7 +176,7 @@ select.sc { width: auto; min-width: 64px; padding: 4px 6px; }
       <p class="cover-dept">管理學院</p>
       <hr class="cover-rule">
       <h1>國家考試題庫複習系統</h1>
-      <p class="cover-sub">歷屆試題隨機練習・自我評分・複習紀錄匯出</p>
+      <p class="cover-sub">歷屆試題隨機練習・AI評分與回饋・複習紀錄匯出</p>
       <div class="stat cover-stat" id="coverStat"></div>
       <button type="button" class="btn cover-btn" id="btnEnter">進入系統</button>
     </div>
@@ -426,8 +426,18 @@ select.sc { width: auto; min-width: 64px; padding: 4px 6px; }
     return { n: n, ok: ok, rate: n ? Math.round(ok / n * 100) : 0, wrongN: wrongN };
   }
   function statHtml() {
-    var t = totals();
-    return "<span>題庫 <b>" + BANK.questions.length + "</b> 題</span><span>累計作答 <b>" + t.n + "</b> 題</span><span>答對率 <b>" + (t.n ? t.rate + "%" : "—") + "</b></span><span>錯題本 <b>" + t.wrongN + "</b> 題</span>" + (ESSAYS.length ? "<span>申論題 <b>" + ESSAYS.length + "</b> 題</span>" : "");
+    var t = totals(), all = BANK.questions.concat(ESSAYS);
+    var cats = uniq([].concat.apply([], all.map(function (q) { return q.categories || []; })));
+    var items = [
+      ["考試等別", uniq(all.map(function (q) { return q.exam; })).length, "個"],
+      ["考試類科", cats.length, "個"],
+      ["應試科目", uniq(all.map(function (q) { return q.subject; })).length, "科"],
+      ["選擇題", BANK.questions.length, "題"],
+      ["申論題", ESSAYS.length, "題"],
+      ["累計作答", t.n, "題"],
+      ["錯題本", t.wrongN, "題"]
+    ];
+    return items.map(function (x) { return "<span>" + x[0] + " <b>" + x[1] + "</b> " + x[2] + "</span>"; }).join("");
   }
   function renderCoverStat() { $("coverStat").innerHTML = statHtml(); }
 

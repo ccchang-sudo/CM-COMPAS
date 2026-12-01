@@ -541,9 +541,143 @@
     return { earned: earned, possible: possible, level: lv.level, headline: lv.headline.replace("這一輪", "這題"), points: pts };
   }
 
+  /* ---------- 整份考卷模式 ----------
+   * 一份「考卷」＝ 考試等別 + 類科 + 應試科目 + 年度，包含該份試卷收錄的全部選擇題與申論題。
+   * 繳卷後才一次評分，並提供解答與建議。 */
+  function inCategory(item, cat) { return !cat || (item.categories || []).indexOf(cat) >= 0; }
+  function byNo(a, b) { return (a.question_no || 0) - (b.question_no || 0); }
+  function paperKey(f) { return [f.exam, f.category || "", f.subject, f.year].join("|"); }
+
+  /** 列出某等別、類科、科目下可作答的考卷（每個年度一份），新到舊。 */
+  function listPapers(questions, essays, f) {
+    var m = {};
+    function put(item, kind) {
+      if (item.exam !== f.exam || item.subject !== f.subject || !inCategory(item, f.category)) return;
+      var o = m[item.year_roc] || (m[item.year_roc] = { year: item.year_roc, mcq: 0, mcqPoints: 0, essay: 0, essayParts: 0, essayPoints: 0 });
+      if (kind === "mcq") { o.mcq++; o.mcqPoints += item.points; }
+      else { o.essay++; o.essayParts += (item.parts || []).length; o.essayPoints += item.points; }
+    }
+    (questions || []).forEach(function (q) { put(q, "mcq"); });
+    (essays || []).forEach(function (e) { put(e, "essay"); });
+    return Object.keys(m).map(function (y) { var o = m[y]; o.total = o.mcqPoints + o.essayPoints; return o; })
+      .sort(function (a, b) { return b.year - a.year; });
+  }
+
+  /** 組出一份完整考卷：{ exam, category, subject, year, mcq:[題], essays:[題], mcqPoints, essayPoints, total } */
+  function buildPaper(questions, essays, f) {
+    var year = Number(f.year);
+    function ok(x) { return x.exam === f.exam && x.subject === f.subject && x.year_roc === year && inCategory(x, f.category); }
+    var mcq = (questions || []).filter(ok).sort(byNo), es = (essays || []).filter(ok).sort(byNo);
+    var mp = mcq.reduce(function (a, q) { return a + q.points; }, 0), ep = es.reduce(function (a, e) { return a + e.points; }, 0);
+    return { exam: f.exam, category: f.category || "", subject: f.subject, year: year, mcq: mcq, essays: es, mcqPoints: mp, essayPoints: ep, total: mp + ep };
+  }
+
+  /**
+   * 繳卷評分。answers: { 題目id: "A".."D" }；texts: { 申論題id: { 小題id: 作答文字 } }。
+   * 選擇題用 grade；申論題各小題用 gradeEssayPart 初判（字數不足 10 的小題視為未作答，0 分）。
+   * 回傳 { mcqResults:{id:{chosen,status,pts,gift}}, essayStates:{essayId:{partId:{text,graded,auto,scores}}} }
+   */
+  function gradePaper(paper, answers, texts) {
+    var mcqResults = {}, essayStates = {};
+    paper.mcq.forEach(function (q) {
+      var L = (answers || {})[q.id] || null, g = grade(q, L);
+      mcqResults[q.id] = { chosen: L, status: g.status, pts: g.pts, gift: g.gift };
+    });
+    paper.essays.forEach(function (e) {
+      var st = {};
+      e.parts.forEach(function (p) {
+        var text = String(((texts || {})[e.id] || {})[p.id] || ""), g = gradeEssayPart(p, text), done = g.chars >= 10;
+        var s = { text: text, graded: done, auto: {}, scores: {} };
+        if (done) g.items.forEach(function (i) { s.auto[i.id] = i.earned; s.scores[i.id] = i.earned; });
+        st[p.id] = s;
+      });
+      essayStates[e.id] = st;
+    });
+    return { mcqResults: mcqResults, essayStates: essayStates };
+  }
+
+  /** 整份考卷的得分。scores 以「學生確認後」的 essayStates[...].scores 為準。 */
+  function paperTotals(paper, mcqResults, essayStates) {
+    var byId = {}; paper.mcq.forEach(function (q) { byId[q.id] = q; });
+    var ms = summarize(byId, paper.mcq.map(function (q) { return q.id; }), mcqResults || {});
+    var ee = 0, ep = 0, parts = 0, graded = 0, blank = 0, perEssay = {};
+    paper.essays.forEach(function (e) {
+      var o = { earned: 0, possible: e.points };
+      e.parts.forEach(function (p) {
+        var st = ((essayStates || {})[e.id] || {})[p.id]; parts++;
+        if (st && st.graded) { o.earned += sumPartScores(p, st.scores); graded++; } else blank++;
+      });
+      perEssay[e.id] = o; ee += o.earned; ep += e.points;
+    });
+    var earned = ms.earned + ee, possible = ms.possible + ep;
+    return { mcq: ms, essay: { earned: ee, possible: ep, parts: parts, graded: graded, blank: blank, per: perEssay },
+      earned: earned, possible: possible, percent: possible ? earned / possible * 100 : 0 };
+  }
+
+  /**
+   * 整份考卷的總評。info: { paper, totals, usedSec, limitMin, essayStates }
+   * 回傳 { level, headline, points:[{kind,text}] }
+   */
+  function feedbackPaper(info) {
+    var paper = info.paper, t = info.totals, pts = [];
+    function add(kind, text) { pts.push({ kind: kind, text: text }); }
+    var pc = t.percent, hasM = paper.mcq.length > 0, hasE = paper.essays.length > 0;
+    var level, headline;
+    if (pc >= 80) { level = "excellent"; headline = "整份考卷得 " + Math.round(pc) + " 分，表現優秀"; }
+    else if (pc >= 60) { level = "pass"; headline = "整份考卷得 " + Math.round(pc) + " 分，達到 60 分的參考及格線"; }
+    else if (pc >= 50) { level = "edge"; headline = "整份考卷得 " + Math.round(pc) + " 分，接近及格線，再補強就能過"; }
+    else { level = "weak"; headline = "整份考卷得 " + Math.round(pc) + " 分，基礎還不穩，先從失分最多的部分補起"; }
+
+    if (t.possible < 100) add("tip", "本卷目前收錄 " + t.possible + " 分（其餘題型尚未收錄），上述分數已換算成百分制。60 分只是自我檢視的參考線，正式錄取依考選部規定與當年度錄取標準。");
+    else add("tip", "60 分只是自我檢視的參考線，正式錄取依考選部規定與當年度錄取標準；申論題分數是關鍵字初判加你自己確認的結果，實際閱卷可能不同。");
+
+    if (hasM && hasE) {
+      var pm = t.mcq.possible ? t.mcq.earned / t.mcq.possible : 0, pe = t.essay.possible ? t.essay.earned / t.essay.possible : 0;
+      if (Math.abs(pm - pe) >= 0.2) {
+        var weaker = pm < pe ? "選擇題" : "申論題", wr = Math.min(pm, pe), sr = Math.max(pm, pe);
+        add("warn", "選擇題得分率 " + pct(pm) + "%、申論題得分率 " + pct(pe) + "%，" + weaker + "明顯較弱（" + pct(wr) + "% 對 " + pct(sr) + "%）。下一輪優先補" + (pm < pe ? "觀念與考點（可用「依考點練習」「錯題重練」）。" : "答題架構與得分點（對照參考答案重寫一次）。"));
+      } else if (pm >= 0.6 && pe >= 0.6) add("good", "選擇題（" + pct(pm) + "%）與申論題（" + pct(pe) + "%）的得分率都在六成以上，兩種題型沒有明顯偏廢。");
+      else add("tip", "選擇題得分率 " + pct(pm) + "%、申論題得分率 " + pct(pe) + "%，兩種題型都還有空間。建議先用「依考點練習」補選擇題的弱項考點，再把申論題照參考答案的得分點重寫一次。");
+    }
+    if (hasM) {
+      var sk = t.mcq.skip;
+      if (sk > 0) add("warn", "選擇題有 " + sk + " 題沒作答。空白一定是 0 分，不確定時先排除明顯錯誤的選項再選。");
+      if (t.mcq.bad >= 3 && t.mcq.total && t.mcq.bad / t.mcq.total >= 0.3) add("tip", "選擇題答錯 " + t.mcq.bad + " 題（" + pct(t.mcq.bad / t.mcq.total) + "%）。請逐題讀下方詳解，並用「錯題重練」驗證自己是否真的補起來。");
+    }
+    if (hasE) {
+      if (t.essay.blank > 0) add("warn", "申論題有 " + t.essay.blank + " 個小題沒作答（或不足 10 字）。申論題空白一定是 0 分，即使只能寫出部分要點、列出公式或條文也能拿到分數，考場上不要整題放棄。");
+      var lost = [];
+      paper.essays.forEach(function (e) {
+        e.parts.forEach(function (p) {
+          var st = ((info.essayStates || {})[e.id] || {})[p.id];
+          var got = st && st.graded ? sumPartScores(p, st.scores) : 0;
+          if (p.points - got >= p.points * 0.3) lost.push({ label: "第 " + e.question_no + " 題" + (p.label || ""), lost: p.points - got });
+        });
+      });
+      lost.sort(function (a, b) { return b.lost - a.lost; });
+      if (lost.length) add("warn", "申論題失分最多的小題：" + lost.slice(0, 3).map(function (x) { return x.label + "（失 " + fmt1(x.lost) + " 分）"; }).join("、") + "。請先讀這幾題的參考答案與常見錯誤，隔天不看答案重寫。");
+      else if (t.essay.graded) add("good", "申論題各小題都拿到七成以上的分數。");
+    }
+    // 時間
+    var used = info.usedSec || 0, lim = (info.limitMin || 0) * 60;
+    if (lim) {
+      if (used >= lim * 0.97) add("warn", "你用滿了 " + info.limitMin + " 分鐘（時間到繳卷或接近用完）。下一次請先估時：依配分分配時間，卡關的題目先跳過，最後再回頭。");
+      else if (used < lim * 0.6 && pc < 70) add("tip", "只用了 " + (used < 60 ? "不到 1" : Math.round(used / 60)) + " 分鐘就繳卷，但得分還有進步空間。剩下的時間可以回頭檢查選擇題的否定題幹、計算題的數字與申論題漏寫的得分點。");
+      else add("good", "在 " + info.limitMin + " 分鐘內完成（實際約 " + Math.max(1, Math.round(used / 60)) + " 分鐘），時間掌握得宜。");
+    }
+    if (hasM && hasE && t.possible > 0) {
+      var base = lim ? info.limitMin : 120;
+      var mm = Math.round(base * t.mcq.possible / t.possible), em = Math.round(base * t.essay.possible / t.possible);
+      add("tip", "時間分配參考：依配分比例，以 " + base + " 分鐘計，選擇題（" + t.mcq.possible + " 分）約 " + mm + " 分鐘、申論題（" + t.essay.possible + " 分）約 " + em + " 分鐘；申論題每個得分點都要有寫到，比把一小題寫得很長更划算。");
+    }
+    return { level: level, headline: headline, points: pts };
+  }
+  function fmt1(x) { return String(Math.round(x * 2) / 2); }
+
   var api = { shuffle: shuffle, buildPool: buildPool, drawQueue: drawQueue, grade: grade, summarize: summarize, validateBank: validateBank,
     stripHtml: stripHtml, countUnits: countUnits, langWarning: langWarning, normalizeText: normalizeText, extractNumbers: extractNumbers, numMatches: numMatches, gradeEssayPart: gradeEssayPart, sumPartScores: sumPartScores, summarizeEssay: summarizeEssay, validateEssays: validateEssays,
-    groupStats: groupStats, feedbackQuestion: feedbackQuestion, feedbackSession: feedbackSession, feedbackOverall: feedbackOverall, feedbackEssayPart: feedbackEssayPart, feedbackEssay: feedbackEssay };
+    groupStats: groupStats, feedbackQuestion: feedbackQuestion, feedbackSession: feedbackSession, feedbackOverall: feedbackOverall, feedbackEssayPart: feedbackEssayPart, feedbackEssay: feedbackEssay,
+    paperKey: paperKey, listPapers: listPapers, buildPaper: buildPaper, gradePaper: gradePaper, paperTotals: paperTotals, feedbackPaper: feedbackPaper };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.MoexCore = api;
 })(typeof window !== "undefined" ? window : this);

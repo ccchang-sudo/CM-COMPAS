@@ -149,7 +149,27 @@ select.sc { width: auto; min-width: 64px; padding: 4px 6px; }
 .coach .acts { margin-top: 12px; }
 .coach .acts .btn { padding: 5px 14px; font-size: 14px; }
 .coach .src { margin: 10px 0 0; }
+/* 整份考卷 */
+.xbar { position: sticky; top: 0; z-index: 5; background: var(--paper); padding: 8px 0 6px; margin-bottom: 12px; border-bottom: 1px solid var(--rule); }
+.xbar .phead { margin-bottom: 4px; }
+.xnav { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 12px; }
+.xnav button { min-width: 36px; padding: 1px 6px; border: 1px solid var(--rule); background: transparent; border-radius: 4px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.xnav button.done { background: var(--blue-soft); border-color: var(--blue); }
+.xq { scroll-margin-top: 96px; }
+.xopt { display: flex; gap: 12px; align-items: center; border: 1px solid var(--rule); border-radius: 6px; padding: 9px 12px; cursor: pointer; min-width: 0; position: relative; }
+.xopt:hover { background: var(--blue-soft); }
+.xopt input { position: absolute; opacity: 0; pointer-events: none; }
+.xopt .bub { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--ink-2); display: grid; place-items: center; font-family: var(--mono); font-size: 13px; }
+.xopt .tx { min-width: 0; overflow-wrap: anywhere; }
+.xopt.sel { border-color: var(--graphite); }
+.xopt.sel .bub { background: var(--graphite); color: var(--on-graphite); border-color: var(--graphite); }
+.xopt:focus-within { outline: 3px solid var(--blue); outline-offset: 2px; }
+.sec-head { border-left: 4px solid var(--navy); }
+ol.rv { margin: 8px 0; padding-left: 26px; }
+ol.rv li.right { color: var(--ok); font-weight: 700; }
+ol.rv li.mine:not(.right) { color: var(--bad); font-weight: 700; }
 @media print {
+  .xbar { display: none !important; }
   .top, .btn, .row, .noprint { display: none !important; }
   body { background: #fff; color: #000; }
   .panel { border: 1px solid #999; break-inside: avoid; }
@@ -197,20 +217,28 @@ select.sc { width: auto; min-width: 64px; padding: 4px 6px; }
     <div class="panel" id="mcqPanel">
       <h2>練習模式</h2>
       <div class="modes" id="modes">
-        <label><input type="radio" name="mode" value="random" checked><span>隨機出題<small>從符合條件的題目中亂數抽題，同一輪不重複</small></span></label>
-        <label><input type="radio" name="mode" value="tag"><span>依考點練習<small>指定考點，針對弱項集中練</small></span></label>
-        <label><input type="radio" name="mode" value="wrong"><span>錯題重練<small>只出最近一次沒答對的題目</small></span></label>
+        <label class="mcq-only"><input type="radio" name="mode" value="random" checked><span>隨機出題<small>從符合條件的題目中亂數抽題，同一輪不重複</small></span></label>
+        <label class="mcq-only"><input type="radio" name="mode" value="tag"><span>依考點練習<small>指定考點，針對弱項集中練</small></span></label>
+        <label class="mcq-only"><input type="radio" name="mode" value="wrong"><span>錯題重練<small>只出最近一次沒答對的題目</small></span></label>
+        <label><input type="radio" name="mode" value="exam"><span>整份考卷模擬<small>依上方「考試等別、類科、應試科目」選一個年度，整份考卷（選擇題＋申論題）一次作答，繳卷後才公布解答、評分與建議</small></span></label>
       </div>
-      <div class="grid2">
+      <div class="grid2" id="mcqFilters">
         <label class="f" id="fTag" hidden>考點<select id="selTag"></select></label>
         <label class="f">年度<select id="selYear"></select></label>
         <label class="f">本輪題數<select id="selN"><option value="10">10 題</option><option value="20">20 題</option><option value="50">50 題</option><option value="0">全部符合的題目</option></select></label>
         <label class="f">計時<select id="selTime"><option value="0">不計時</option><option value="72">每題 72 秒（正式考試步調）</option><option value="45">每題 45 秒（加壓練習）</option></select></label>
       </div>
-      <p class="note" style="margin-top:14px">符合條件的題目：<span class="count" id="poolCount">0</span> 題</p>
+      <div class="grid2" id="paperFilters" hidden>
+        <label class="f">年度考卷<select id="selPaper"></select></label>
+        <label class="f">作答時間<select id="selPaperTime"><option value="0">不計時</option><option value="60">60 分鐘</option><option value="90">90 分鐘</option><option value="120">120 分鐘</option></select></label>
+      </div>
+      <p class="note" id="paperInfo" hidden style="margin-top:14px"></p>
+      <p class="note" id="poolNote" style="margin-top:14px">符合條件的題目：<span class="count" id="poolCount">0</span> 題</p>
       <div class="row gap-lg">
         <button type="button" class="btn primary" id="btnStart">開始練習</button>
         <button type="button" class="btn" id="btnResume" hidden>接續上次紀錄</button>
+        <button type="button" class="btn" id="btnPaperResume" hidden>接續未繳卷的考卷</button>
+        <button type="button" class="btn" id="btnPaperLast" hidden>檢視上次考卷的解答與建議</button>
         <button type="button" class="btn" id="btnBackCover">回封面</button>
       </div>
     </div>
@@ -235,6 +263,7 @@ select.sc { width: auto; min-width: 64px; padding: 4px 6px; }
       <h2>我的紀錄</h2>
       <div class="stat" id="allStat"></div>
       <div id="essayHist"></div>
+      <div id="paperHist"></div>
       <div class="row gap-lg">
         <button type="button" class="btn" id="btnExport">備份紀錄（下載檔案）</button>
         <label class="btn" style="cursor:pointer">匯入備份<input type="file" id="fileImport" accept="application/json,.json" hidden></label>
@@ -293,6 +322,63 @@ select.sc { width: auto; min-width: 64px; padding: 4px 6px; }
     </div>
   </section>
 
+  <section id="vExam" hidden>
+    <div class="xbar noprint">
+      <div class="phead">
+        <span class="prog" id="xTitle"></span>
+        <span class="timer" id="xTimer"></span>
+        <span class="row">
+          <button type="button" class="btn" id="btnExamBack">回設定（作答會保留）</button>
+          <button type="button" class="btn primary" id="btnExamSubmit">繳卷</button>
+        </span>
+      </div>
+      <div class="note" id="xProg" aria-live="polite"></div>
+    </div>
+    <div class="panel">
+      <div class="chips" id="xChips"></div>
+      <p class="note" id="xIntro" style="margin:0"></p>
+      <div class="xnav" id="xNav" aria-label="選擇題答題卡"></div>
+    </div>
+    <div id="xMcq"></div>
+    <div id="xEssay"></div>
+    <div class="panel noprint">
+      <div class="row"><button type="button" class="btn primary" id="btnExamSubmit2">繳卷並查看解答與建議</button></div>
+      <p class="note" id="xMsg" style="margin-bottom:0">繳卷前可隨時回頭修改。繳卷後才會公布解答、評分與建議，作答內容只存在你的瀏覽器。</p>
+    </div>
+  </section>
+
+  <section id="vPaper" hidden>
+    <h1 id="rTitle">考卷成績與解答</h1>
+    <div class="panel">
+      <div class="chips" id="rChips"></div>
+      <div class="score"><span class="num" id="rNum">0</span><span class="note" id="rOf"></span></div>
+      <div class="stat" id="rStat" style="margin-top:8px"></div>
+    </div>
+    <div class="panel">
+      <h2>整份考卷的意見與建議</h2>
+      <div class="coach" id="rCoach" style="margin-top:0"></div>
+    </div>
+    <div class="panel sec-head" id="rMcqPanel">
+      <h2 id="rMcqHead">第一部分　選擇題</h2>
+      <div class="stat" id="rMcqStat"></div>
+      <div class="coach" id="rMcqCoach" hidden></div>
+      <table class="weak" style="margin-top:12px"><thead><tr><th>考點</th><th class="n">答對</th><th style="width:34%">答對率</th></tr></thead><tbody id="rWeakBody"></tbody></table>
+      <p class="note" style="margin:12px 0 0">逐題解答（答錯與未答的題目已展開）：</p>
+      <div id="rMcqList"></div>
+    </div>
+    <div id="rEssay"></div>
+    <div class="panel noprint">
+      <div class="row">
+        <button type="button" class="btn primary" id="btnPaperBack">回設定畫面</button>
+        <button type="button" class="btn" id="btnPaperRetake">重做這份考卷</button>
+        <button type="button" class="btn" id="btnPaperPrint">列印／存成 PDF</button>
+        <button type="button" class="btn" id="btnPaperCopy">複製文字紀錄</button>
+      </div>
+      <textarea class="copy" id="rCopyBox" hidden readonly aria-label="考卷文字紀錄" style="margin-top:10px"></textarea>
+      <p class="note" id="rMsg" style="margin-bottom:0">申論題分數是「系統關鍵字初判＋你對照參考答案確認」的結果，可在各小題的下拉選單調整，總分與建議會即時更新。</p>
+    </div>
+  </section>
+
   <section id="vSummary" hidden>
     <h1>本次練習紀錄</h1>
     <div class="panel">
@@ -326,7 +412,7 @@ select.sc { width: auto; min-width: 64px; padding: 4px 6px; }
   <p class="foot">題目來源：考選部考畢試題查詢平臺。詳解為教學用途整理，非官方答案；法規與制度請以現行規定為準。若發現與考選部公告不符之處，請回報系統維護者。</p>
 </div></main>
 
-<script src="core.js?v=feedback2"></script>
+<script src="core.js?v=paper1"></script>
 <script>
 (function () {
   "use strict";
@@ -334,13 +420,14 @@ select.sc { width: auto; min-width: 64px; padding: 4px 6px; }
   var LS = "cute-mgmt-moex-v1";
   var LET = ["A", "B", "C", "D", "E", "F", "G", "H"];
   var BANK = null, BYID = {}, ESSAYS = [], EBYID = {}, ESSAY_ERR = "", curEssay = null, saveTimer = null;
-  var S = { records: [], wrong: {}, session: null, essay: { drafts: {}, attempts: [] } };
+  var S = { records: [], wrong: {}, session: null, essay: { drafts: {}, attempts: [] }, paper: null, paperDone: null, papers: [] };
+  var PAPERS = [], SAVED_MODE = null, paperTick = null, segStart = 0;
   var view = null, qStart = 0, chosen = null, tickId = null, left = 0, armed = {};
 
   function $(id) { return document.getElementById(id); }
   function esc(t) { var d = document.createElement("div"); d.textContent = t; return d.innerHTML; }
-  function load() { try { var s = JSON.parse(localStorage.getItem(LS)); if (s && typeof s === "object") { S.records = Array.isArray(s.records) ? s.records : []; S.wrong = s.wrong && typeof s.wrong === "object" ? s.wrong : {}; S.session = s.session || null; S.essay = s.essay && typeof s.essay === "object" ? s.essay : {}; } } catch (e) {} essayState(); }
-  function save() { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} }
+  function load() { try { var s = JSON.parse(localStorage.getItem(LS)); if (s && typeof s === "object") { S.records = Array.isArray(s.records) ? s.records : []; S.wrong = s.wrong && typeof s.wrong === "object" ? s.wrong : {}; S.session = s.session || null; S.essay = s.essay && typeof s.essay === "object" ? s.essay : {}; S.paper = s.paper && typeof s.paper === "object" ? s.paper : null; S.paperDone = s.paperDone && typeof s.paperDone === "object" ? s.paperDone : null; S.papers = Array.isArray(s.papers) ? s.papers : []; } } catch (e) {} essayState(); }
+  function save() { if (S.paper && segStart) { S.paper.usedSec = usedNow(); segStart = Date.now(); } try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} }
 
   var KIND = { good: "做得好", warn: "要注意", tip: "建議" };
   /** 把回饋物件畫進容器。fb: {headline, points:[{kind,text}], actions:[...]}；lines 版只傳陣列。 */
@@ -380,7 +467,7 @@ select.sc { width: auto; min-width: 64px; padding: 4px 6px; }
     renderCoach(box, a, { src: COACH_NOTE, subject: sub });
   }
 
-  var VIEWS = ["vLoading", "vError", "vCover", "vSetup", "vPractice", "vEssay", "vSummary"];
+  var VIEWS = ["vLoading", "vError", "vCover", "vSetup", "vPractice", "vEssay", "vExam", "vPaper", "vSummary"];
   function show(v) {
     view = v;
     VIEWS.forEach(function (id) { $(id).hidden = id !== v; });
@@ -406,7 +493,7 @@ select.sc { width: auto; min-width: 64px; padding: 4px 6px; }
       var errs = C.validateBank(b);
       if (errs.length) throw new Error("題庫格式有誤：" + errs.slice(0, 5).join("；") + (errs.length > 5 ? "…（共 " + errs.length + " 項）" : ""));
       BANK = b; b.questions.forEach(function (q) { BYID[q.id] = q; });
-      return loadEssays().then(function () { initSetup(); renderCoverStat(); show("vCover"); });
+      return loadEssays().then(function () { if (!ESSAY_ERR) { if (S.paper && !paperObj(S.paper)) S.paper = null; if (S.paperDone && !paperObj(S.paperDone)) S.paperDone = null; } initSetup(); renderCoverStat(); show("vCover"); });
     }).catch(function (e) { $("errMsg").textContent = String(e.message || e); show("vError"); });
   }
 
@@ -506,15 +593,22 @@ select.sc { width: auto; min-width: 64px; padding: 4px 6px; }
     if (tags.indexOf(keepT) >= 0) $("selTag").value = keepT;
     var en = ESSAYS.filter(function (e) { return e.exam === $("selExam").value && e.subject === sub && inCat(e, curCat()); }).length;
     $("setupLead").textContent = "目前題庫：" + $("selExam").value + "　" + curCat() + "　" + sub + "，" + (qs.length ? "選擇題 " + qs.length + " 題" : "本科目目前只有申論題") + (en ? (qs.length ? "，" : "：") + "申論題 " + en + " 題" : "") + "。";
-    $("mcqPanel").hidden = qs.length === 0; $("advicePanel").hidden = qs.length === 0;
+    refreshPaperPicker();
+    var hasQ = qs.length > 0;
+    $("mcqPanel").hidden = !hasQ && PAPERS.length === 0; $("advicePanel").hidden = !hasQ;
+    document.querySelectorAll("#modes .mcq-only").forEach(function (l) { l.hidden = !hasQ; });
+    if (!hasQ && curMode() !== "exam") { SAVED_MODE = curMode(); document.querySelector('input[name="mode"][value="exam"]').checked = true; }
+    else if (hasQ && SAVED_MODE) { var sm0 = document.querySelector('input[name="mode"][value="' + SAVED_MODE + '"]'); if (sm0) sm0.checked = true; SAVED_MODE = null; }
     $("fTag").hidden = curMode() !== "tag";
     renderCatSubjects();
     updatePool();
   }
   function updatePool() {
-    var pool = C.buildPool(BANK.questions, filters());
+    var pool = C.buildPool(BANK.questions, filters()), isExam = curMode() === "exam";
+    applyModeUI();
     $("poolCount").textContent = pool.length;
-    $("btnStart").disabled = pool.length === 0;
+    $("btnStart").disabled = isExam ? PAPERS.length === 0 : pool.length === 0;
+    refreshPaperButtons(); renderPaperHist();
     $("allStat").innerHTML = statHtml();
     refreshEssayPanel(); renderAdvice();
     var s = S.session;
@@ -534,7 +628,7 @@ select.sc { width: auto; min-width: 64px; padding: 4px 6px; }
     };
     save(); showQuestion();
   }
-  function modeName(m) { return { random: "隨機出題", tag: "依考點練習", wrong: "錯題重練" }[m] || m; }
+  function modeName(m) { return { random: "隨機出題", tag: "依考點練習", wrong: "錯題重練", exam: "整份考卷模擬" }[m] || m; }
   function showQuestion() {
     var s = S.session;
     if (s.idx >= s.queue.length) return finish();
@@ -827,6 +921,358 @@ select.sc { width: auto; min-width: 64px; padding: 4px 6px; }
     updatePool(); show("vSetup");
   }
 
+
+  /* ---------- 整份考卷模擬 ---------- */
+  function paperObj(P) {
+    if (!P) return null;
+    var mcq = (P.mcqIds || []).map(function (id) { return BYID[id]; }), es = (P.essayIds || []).map(function (id) { return EBYID[id]; });
+    if (mcq.some(function (x) { return !x; }) || es.some(function (x) { return !x; }) || (!mcq.length && !es.length)) return null;
+    var mp = mcq.reduce(function (a, q) { return a + q.points; }, 0), ep = es.reduce(function (a, e) { return a + e.points; }, 0);
+    return { exam: P.exam, category: P.category, subject: P.subject, year: P.year, mcq: mcq, essays: es, mcqPoints: mp, essayPoints: ep, total: mp + ep };
+  }
+  function paperDesc(p) {
+    var a = [];
+    if (p.mcq) a.push("選擇題 " + p.mcq + " 題");
+    if (p.essay) a.push("申論題 " + p.essay + " 題");
+    return a.join("＋") + "，共 " + p.total + " 分";
+  }
+  function refreshPaperPicker() {
+    PAPERS = C.listPapers(BANK.questions, ESSAYS, { exam: $("selExam").value, category: curCat(), subject: $("selSubject").value });
+    var keep = $("selPaper").value, yr = $("selYear").value;
+    fill($("selPaper"), PAPERS.map(function (p) { return [String(p.year), "民國 " + p.year + " 年（" + paperDesc(p) + "）"]; }));
+    var ys = PAPERS.map(function (p) { return String(p.year); });
+    if (ys.indexOf(keep) >= 0) $("selPaper").value = keep; else if (ys.indexOf(yr) >= 0) $("selPaper").value = yr;
+  }
+  function updatePaperInfo() {
+    var y = +$("selPaper").value, p = PAPERS.filter(function (x) { return x.year === y; })[0], el = $("paperInfo");
+    if (!p) { el.textContent = "這個科目目前沒有可作答的考卷。"; return; }
+    el.textContent = "這份考卷：" + $("selExam").value + "　" + curCat() + "　" + $("selSubject").value + "　民國 " + p.year + " 年，" + paperDesc(p) + "。" +
+      (p.total < 100 ? "本卷目前只收錄 " + p.total + " 分（其餘題型尚未收錄），成績會換算成百分制。" : "") +
+      "選擇題與申論題同一份卷子作答，繳卷後才公布解答、評分與建議。";
+  }
+  function applyModeUI() {
+    var ex = curMode() === "exam";
+    $("mcqFilters").hidden = ex; $("poolNote").hidden = ex;
+    $("paperFilters").hidden = !ex; $("paperInfo").hidden = !ex;
+    $("fTag").hidden = curMode() !== "tag";
+    $("btnStart").textContent = ex ? "開始作答整份考卷" : "開始練習";
+    if (ex) updatePaperInfo();
+  }
+  function refreshPaperButtons() {
+    var P = S.paper && paperObj(S.paper), D = S.paperDone && paperObj(S.paperDone);
+    $("btnPaperResume").hidden = !P;
+    if (P) $("btnPaperResume").textContent = "接續未繳卷的考卷（民國 " + S.paper.year + " 年" + S.paper.subject + "）";
+    $("btnPaperLast").hidden = !D;
+  }
+  function renderPaperHist() {
+    var h = (S.papers || []).slice(-8).reverse();
+    $("paperHist").innerHTML = h.length ? '<p class="note" style="margin:12px 0 0">最近的整份考卷成績：</p><ul class="hist">' + h.map(function (x) {
+      return "<li>" + new Date(x.ts).toLocaleDateString("zh-TW") + "　民國 " + x.year + " 年" + esc(x.subject) + (x.category ? "（" + esc(x.category) + "）" : "") + "　<b>" + fs(x.earned) + " / " + x.possible + "</b> 分（選擇題 " + fs(x.mcqEarned) + " / " + x.mcqPossible + "，申論題 " + fs(x.essayEarned) + " / " + x.essayPossible + "）</li>";
+    }).join("") + "</ul>" : "";
+  }
+
+  function startPaper() {
+    var yr = $("selPaper").value; if (!yr) return;
+    var cfg = { exam: $("selExam").value, category: curCat(), subject: $("selSubject").value, year: yr };
+    var lim = parseInt($("selPaperTime").value, 10) || 0, btn = $("btnStart");
+    if (S.paper && paperObj(S.paper)) {
+      twoStep(btn, "再按一次確認（會放棄先前未繳卷的考卷）", function () { btn.textContent = "開始作答整份考卷"; doStartPaper(cfg, lim); });
+      return;
+    }
+    doStartPaper(cfg, lim);
+  }
+  function doStartPaper(cfg, limitMin) {
+    var paper = C.buildPaper(BANK.questions, ESSAYS, cfg);
+    if (!paper.mcq.length && !paper.essays.length) return;
+    stopPaperTimer();
+    S.paper = { key: C.paperKey(cfg), exam: paper.exam, category: paper.category, subject: paper.subject, year: paper.year,
+      mcqIds: paper.mcq.map(function (q) { return q.id; }), essayIds: paper.essays.map(function (e) { return e.id; }),
+      answers: {}, texts: {}, startedAt: Date.now(), usedSec: 0, limitMin: limitMin || 0 };
+    save(); openPaper();
+  }
+
+  function usedNow() { return (S.paper ? S.paper.usedSec || 0 : 0) + (segStart ? (Date.now() - segStart) / 1000 : 0); }
+  function p2(n) { return (n < 10 ? "0" : "") + n; }
+  function mmss(sec) { sec = Math.max(0, Math.floor(sec)); var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), r = sec % 60; return (h ? h + ":" + p2(m) : p2(m)) + ":" + p2(r); }
+  function drawPaperTimer() {
+    var P = S.paper, el = $("xTimer"); if (!P) return;
+    var used = usedNow();
+    if (P.limitMin) { var left = Math.max(0, P.limitMin * 60 - used); el.textContent = "剩餘 " + mmss(left); el.classList.toggle("low", left <= 300); }
+    else { el.textContent = "已用 " + mmss(used); el.classList.remove("low"); }
+  }
+  function startPaperTimer() {
+    stopPaperTimer();
+    segStart = Date.now(); drawPaperTimer();
+    paperTick = setInterval(function () {
+      drawPaperTimer();
+      if (S.paper && S.paper.limitMin && usedNow() >= S.paper.limitMin * 60) submitPaper(true);
+    }, 1000);
+  }
+  function stopPaperTimer() {
+    if (paperTick) { clearInterval(paperTick); paperTick = null; }
+    if (S.paper && segStart) S.paper.usedSec = usedNow();
+    segStart = 0;
+  }
+
+  function essayChars(P, eid, pid) { return String(((P.texts[eid] || {})[pid]) || "").replace(/\s/g, "").length; }
+  function paperCounts(P, paper) {
+    var o = { m: 0, mT: paper.mcq.length, e: 0, eT: 0 };
+    paper.mcq.forEach(function (q) { if (P.answers[q.id]) o.m++; });
+    paper.essays.forEach(function (e) { e.parts.forEach(function (p) { o.eT++; if (essayChars(P, e.id, p.id) >= 10) o.e++; }); });
+    return o;
+  }
+  function updateXProgress() {
+    var P = S.paper, paper = paperObj(P); if (!paper) return;
+    var c = paperCounts(P, paper), t = [];
+    if (c.mT) t.push("選擇題已作答 " + c.m + " / " + c.mT + " 題");
+    if (c.eT) t.push("申論題已作答 " + c.e + " / " + c.eT + " 小題");
+    $("xProg").textContent = t.join("　");
+    document.querySelectorAll("#xNav button").forEach(function (b) { b.classList.toggle("done", !!P.answers[b.dataset.id]); });
+  }
+
+  function openPaper() {
+    var P = S.paper, paper = paperObj(P);
+    if (!paper) { S.paper = null; save(); updatePool(); show("vSetup"); return; }
+    $("xTitle").textContent = "民國 " + P.year + " 年　" + P.subject + "　整份考卷";
+    var chips = [P.exam, P.category ? "類科：" + P.category : "", paper.mcq.length ? "選擇題 " + paper.mcq.length + " 題 " + paper.mcqPoints + " 分" : "", paper.essays.length ? "申論題 " + paper.essays.length + " 題 " + paper.essayPoints + " 分" : "", "全卷 " + paper.total + " 分", P.limitMin ? "限時 " + P.limitMin + " 分鐘" : "不計時"];
+    $("xChips").innerHTML = chips.filter(Boolean).map(function (c) { return '<span class="chip">' + esc(c) + "</span>"; }).join("");
+    $("xIntro").textContent = "整份考卷一次作答：依自己的步調完成選擇題與申論題，按「繳卷」後才會公布答案、評分與建議。作答內容會自動存在這個瀏覽器；中途離開，可從設定畫面按「接續未繳卷的考卷」（離開期間不計時）。";
+    $("xNav").hidden = !paper.mcq.length;
+    $("xNav").innerHTML = paper.mcq.map(function (q) { return '<button type="button" data-id="' + esc(q.id) + '" aria-label="跳到第 ' + q.question_no + ' 題">' + q.question_no + "</button>"; }).join("");
+    buildExamMcq(paper, P); buildExamEssay(paper, P);
+    show("vExam"); updateXProgress(); startPaperTimer();
+  }
+
+  function markSel(box) {
+    box.querySelectorAll(".xopt").forEach(function (l) { l.classList.toggle("sel", l.querySelector("input").checked); });
+  }
+  function buildExamMcq(paper, P) {
+    var box = $("xMcq"); box.innerHTML = "";
+    if (!paper.mcq.length) return;
+    var head = document.createElement("div"); head.className = "panel sec-head";
+    head.innerHTML = "<h2>第一部分　選擇題（" + paper.mcq.length + " 題，共 " + paper.mcqPoints + ' 分）</h2><p class="note" style="margin:0">每題單選。本系統答錯不倒扣（正式考試請以當次試題須知為準），未作答以 0 分計。上方的數字鈕可快速跳題，藍色表示已作答。</p>';
+    box.appendChild(head);
+    paper.mcq.forEach(function (q) {
+      var d = document.createElement("div"); d.className = "panel xq"; d.id = "xq-" + q.id; d.dataset.id = q.id;
+      var h = '<div class="chips"><span class="chip">第 ' + q.question_no + ' 題</span><span class="chip">' + q.points + ' 分</span></div><p class="qtext">' + q.question + '</p><div class="opts" role="radiogroup" aria-label="第 ' + q.question_no + ' 題選項">';
+      q.options.forEach(function (t, j) { h += '<label class="xopt"><input type="radio" name="x-' + esc(q.id) + '" value="' + LET[j] + '"><span class="bub">' + LET[j] + '</span><span class="tx"></span></label>'; });
+      h += '</div><div class="row" style="margin-top:8px"><button type="button" class="btn xclr">清除選擇</button></div>';
+      d.innerHTML = h;
+      d.querySelectorAll(".xopt .tx").forEach(function (el, j) { el.textContent = q.options[j]; });
+      var cur = P.answers[q.id];
+      if (cur) { var r = d.querySelector('input[value="' + cur + '"]'); if (r) r.checked = true; }
+      markSel(d);
+      box.appendChild(d);
+    });
+  }
+  function buildExamEssay(paper, P) {
+    var box = $("xEssay"); box.innerHTML = "";
+    if (!paper.essays.length) return;
+    var head = document.createElement("div"); head.className = "panel sec-head";
+    head.innerHTML = "<h2>" + (paper.mcq.length ? "第二部分　" : "") + "申論題（" + paper.essays.length + " 題，共 " + paper.essayPoints + ' 分）</h2><p class="note" style="margin:0">每個小題各自作答。繳卷後，系統先依評分細目的關鍵字初判，再由你對照參考答案確認分數；寫出推導過程比只寫結論容易得分。</p>';
+    box.appendChild(head);
+    paper.essays.forEach(function (e) {
+      var d = document.createElement("div"); d.className = "panel";
+      var needFig = /繪圖|作圖|圖形|畫出|圖示|展開式/.test(e.question + e.parts.map(function (p) { return p.question; }).join(""));
+      d.innerHTML = "<h2>申論題 第 " + e.question_no + " 題 <span class=\"note\">" + e.points + " 分</span></h2><div class=\"qtext\" style=\"margin-bottom:0\">" + e.question + "</div>" + (e.note ? '<p class="note" style="margin:10px 0 0">' + esc(e.note) + "</p>" : "") +
+        (needFig ? '<p class="note" style="margin:10px 0 0">' + esc($("eFig").textContent) + "</p>" : "");
+      box.appendChild(d);
+      e.parts.forEach(function (p) { box.appendChild(buildExamPart(e, p, P)); });
+    });
+  }
+  function buildExamPart(e, p, P) {
+    var div = document.createElement("div"); div.className = "panel epart";
+    div.innerHTML = "<h2>第 " + e.question_no + " 題 " + esc(p.label || "") + ' <span class="note">' + p.points + ' 分</span></h2><p class="qtext">' + p.question + "</p>" +
+      '<textarea class="essay" rows="' + (p.limit || p.lang ? 14 : 10) + '"' + (p.lang === "ja" ? ' lang="ja"' : p.lang === "en" ? ' lang="en" spellcheck="true"' : "") + ' aria-label="第 ' + e.question_no + " 題 " + esc(p.label || "") + '作答區" placeholder="' + esc(PH[p.lang] || PH.def) + '"></textarea>' +
+      '<div class="row" style="margin-top:6px"><span class="note cc"></span></div>';
+    var ta = div.querySelector("textarea"), cc = div.querySelector(".cc");
+    ta.value = (P.texts[e.id] || {})[p.id] || "";
+    function count() {
+      if (!p.limit && p.lang !== "en") { cc.textContent = ta.value.replace(/\s/g, "").length + " 字"; return; }
+      var u = p.limit ? p.limit.unit : "word", c = C.countUnits(ta.value, u), lm = p.limit || {}, un = u === "word" ? " 個單字" : " 字";
+      cc.textContent = c.n + un + (lm.max ? "（要求 " + (lm.min ? lm.min + "～" : "") + lm.max + un + "）" : "");
+      cc.style.color = lm.max && c.n > lm.max ? "#b3261e" : "";
+    }
+    count();
+    ta.addEventListener("input", function () {
+      if (!S.paper) return;
+      (S.paper.texts[e.id] || (S.paper.texts[e.id] = {}))[p.id] = ta.value;
+      count(); saveSoon(); updateXProgress();
+    });
+    return div;
+  }
+
+  function trySubmitPaper(btn) {
+    var P = S.paper, paper = paperObj(P); if (!P || !paper) return;
+    var c = paperCounts(P, paper), miss = [];
+    if (c.mT - c.m > 0) miss.push("選擇題 " + (c.mT - c.m) + " 題");
+    if (c.eT - c.e > 0) miss.push("申論題 " + (c.eT - c.e) + " 小題");
+    var orig = btn.id === "btnExamSubmit" ? "繳卷" : "繳卷並查看解答與建議";
+    twoStep(btn, "再按一次確認繳卷" + (miss.length ? "（尚未作答：" + miss.join("、") + "）" : ""), function () { btn.textContent = orig; submitPaper(false); });
+  }
+
+  function submitPaper(auto) {
+    var P = S.paper, paper = paperObj(P); if (!P || !paper) return;
+    stopPaperTimer();
+    var now = Date.now();
+    var tagBefore = C.groupStats(S.records, BYID, function (x) { return x.tags || []; });
+    var g = C.gradePaper(paper, P.answers, P.texts);
+    // 選擇題：寫入作答紀錄與錯題本（與一般練習相同），並產生每題回饋
+    paper.mcq.forEach(function (q) {
+      var r = g.mcqResults[q.id], pw = S.wrong[q.id], prev = pw ? { bad: pw.bad || 0, last: pw.last } : null;
+      r.recovered = r.status === "ok" && !r.gift && !!prev && prev.last !== "ok" && prev.bad > 0;
+      r.fb = C.feedbackQuestion(q, r, { prev: prev, tagBefore: tagBefore });
+      S.records.push({ id: q.id, ts: now, chosen: r.chosen, status: r.status });
+      var w = pw || { bad: 0, last: "ok" };
+      if (r.status === "ok") w.last = "ok"; else { w.last = r.status; w.bad++; }
+      w.ts = now; S.wrong[q.id] = w;
+    });
+    if (S.records.length > 5000) S.records = S.records.slice(-5000);
+    var t = C.paperTotals(paper, g.mcqResults, g.essayStates), es = essayState();
+    paper.essays.forEach(function (e) {
+      var gp = e.parts.filter(function (p) { return g.essayStates[e.id][p.id].graded; }).length;
+      if (gp) es.attempts.push({ id: e.id, ts: now, earned: t.essay.per[e.id].earned, possible: e.points, parts: gp, of: e.parts.length, paperTs: now });
+    });
+    if (es.attempts.length > 200) es.attempts = es.attempts.slice(-200);
+    S.papers.push({ ts: now, key: P.key, exam: P.exam, category: P.category, subject: P.subject, year: P.year, earned: t.earned, possible: t.possible,
+      mcqEarned: t.mcq.earned, mcqPossible: t.mcq.possible, essayEarned: t.essay.earned, essayPossible: t.essay.possible, usedSec: Math.round(P.usedSec || 0) });
+    if (S.papers.length > 100) S.papers = S.papers.slice(-100);
+    S.paperDone = { key: P.key, exam: P.exam, category: P.category, subject: P.subject, year: P.year, startedAt: P.startedAt, submittedAt: now,
+      usedSec: Math.round(P.usedSec || 0), limitMin: P.limitMin || 0, auto: !!auto, mcqIds: P.mcqIds, essayIds: P.essayIds,
+      answers: P.answers, mcqResults: g.mcqResults, essayStates: g.essayStates };
+    S.paper = null; save();
+    renderPaperResult(); show("vPaper");
+    if (auto) $("rMsg").textContent = "時間到，系統已自動繳卷。" + $("rMsg").textContent;
+  }
+
+  function accOf(q) { return (q.accept && q.accept.length) ? q.accept : [q.answer]; }
+  function renderPaperResult() {
+    var D = S.paperDone, paper = paperObj(D); if (!paper) return false;
+    $("rTitle").textContent = "民國 " + D.year + " 年　" + D.subject + "　整份考卷的成績與解答";
+    $("rChips").innerHTML = [D.exam, D.category ? "類科：" + D.category : "", "繳卷時間 " + new Date(D.submittedAt).toLocaleString("zh-TW"), "用時 " + mmss(D.usedSec) + (D.limitMin ? "／限時 " + D.limitMin + " 分鐘" : "")]
+      .filter(Boolean).map(function (c) { return '<span class="chip">' + esc(c) + "</span>"; }).join("");
+    $("rMsg").textContent = "申論題分數是「系統關鍵字初判＋你對照參考答案確認」的結果，可在各小題的下拉選單調整，總分與建議會即時更新。";
+    $("rCopyBox").hidden = true;
+    // 選擇題
+    var hasM = paper.mcq.length > 0; $("rMcqPanel").hidden = !hasM;
+    if (hasM) {
+      var ids = paper.mcq.map(function (q) { return q.id; }), sm = C.summarize(BYID, ids, D.mcqResults);
+      $("rMcqHead").textContent = (paper.essays.length ? "第一部分　" : "") + "選擇題　" + sm.earned + " / " + sm.possible + " 分";
+      $("rMcqStat").innerHTML = "<span>共 <b>" + sm.total + "</b> 題</span><span>答對 <b>" + sm.ok + "</b></span><span>答錯 <b>" + sm.bad + "</b></span><span>未答 <b>" + sm.skip + "</b></span><span>答對率 <b>" + Math.round(sm.accuracy * 100) + "%</b></span>";
+      var cf = C.feedbackSession({ byId: BYID, queue: ids, results: D.mcqResults, summary: sm, prior: S.records.filter(function (r) { return r.ts < D.startedAt; }), wrongMap: S.wrong, subject: D.subject });
+      $("rMcqCoach").hidden = !cf;
+      if (cf) renderCoach($("rMcqCoach"), cf, { src: "選擇題部分的意見：" + COACH_NOTE, subject: D.subject });
+      $("rWeakBody").innerHTML = sm.weak.map(function (w) {
+        var pc = Math.round(w.rate * 100);
+        return "<tr><td>" + esc(w.tag) + '</td><td class="n">' + w.ok + " / " + w.n + '</td><td><div class="meter" role="img" aria-label="' + pc + '%"><i style="width:' + pc + '%"></i></div></td></tr>';
+      }).join("");
+      var list = $("rMcqList"); list.innerHTML = "";
+      paper.mcq.forEach(function (q) {
+        var r = D.mcqResults[q.id], acc = accOf(q), det = document.createElement("details"); det.className = "wq"; det.open = r.status !== "ok";
+        var mark = r.gift ? "一律給分" : r.status === "ok" ? "✓ 答對" : r.status === "bad" ? "✗ 答錯" : "－ 未答";
+        var sum = document.createElement("summary"); sum.textContent = "第 " + q.question_no + " 題　" + mark + "　你的答案 " + (r.chosen || "未答") + "，正確答案 " + acc.join(" 或 ") + "（" + q.points + " 分）";
+        det.appendChild(sum);
+        var body = document.createElement("div"); body.className = "body";
+        var ol = q.options.map(function (t, j) { var L = LET[j], cls = (acc.indexOf(L) >= 0 ? "right " : "") + (r.chosen === L ? "mine" : ""); return '<li class="' + cls.trim() + '">' + esc(t) + (acc.indexOf(L) >= 0 ? "　✓ 正確答案" : "") + (r.chosen === L ? "　← 你的選擇" : "") + "</li>"; }).join("");
+        body.innerHTML = "<p>" + q.question + '</p><ol type="A" class="rv">' + ol + '</ol><div class="exp"><p>' + q.explanation + "</p></div>" + (q.correction_note ? '<p class="note">' + esc(q.correction_note) + "</p>" : "");
+        if (r.fb && r.fb.length) { var cd = document.createElement("div"); cd.className = "coach"; renderCoach(cd, r.fb, { src: "" }); body.appendChild(cd); }
+        det.appendChild(body); list.appendChild(det);
+      });
+    }
+    // 申論題
+    var box = $("rEssay"); box.innerHTML = "";
+    if (paper.essays.length) {
+      var head = document.createElement("div"); head.className = "panel sec-head";
+      head.innerHTML = "<h2 id=\"rEssayHead\"></h2><p class=\"note\" style=\"margin:0\">下方每個小題列出你的作答、系統初判的得分點、參考答案與常見錯誤。評分是關鍵字比對，請對照參考答案調整「你確認的分數」。</p>";
+      box.appendChild(head);
+      paper.essays.forEach(function (e) {
+        var d = document.createElement("div"); d.className = "panel"; d.dataset.eid = e.id;
+        d.innerHTML = "<h2>申論題 第 " + e.question_no + " 題 <span class=\"note\">" + e.points + ' 分　<b class="etot"></b></span></h2><div class="qtext" style="margin-bottom:0">' + e.question + "</div>" + (e.note ? '<p class="note" style="margin:10px 0 0">' + esc(e.note) + "</p>" : "") + '<div class="coach efb" hidden></div>';
+        box.appendChild(d);
+        e.parts.forEach(function (p) { box.appendChild(buildResultPart(e, p, D.essayStates[e.id][p.id])); });
+      });
+    }
+    refreshPaperTotals();
+    return true;
+  }
+  function buildResultPart(e, p, st) {
+    var div = document.createElement("div"); div.className = "panel epart"; div.dataset.pid = p.id; div.dataset.eid = e.id;
+    var h = "<h2>第 " + e.question_no + " 題 " + esc(p.label || "") + ' <span class="note">' + p.points + ' 分</span></h2><p class="qtext">' + p.question + "</p>" +
+      '<p class="note" style="margin:0 0 4px">你的作答：</p><textarea class="essay" readonly rows="6" aria-label="你的作答"></textarea><div class="eres">';
+    var model = '<details class="wq" open><summary>參考答案與常見錯誤</summary><div class="body"><div class="exp"><p>' + p.model_answer + "</p></div>" + (p.pitfalls ? '<p class="note">' + esc(p.pitfalls) + "</p>" : "") + '<p class="note">參考答案為編者整理，非考選部公布；閱卷者可能接受其他合理的解法與寫法。</p></div></details>';
+    if (st.graded) {
+      var rows = p.rubric.map(function (r) {
+        var opts = "";
+        for (var v = 0; v <= r.points + 1e-9; v += 0.5) opts += '<option value="' + v + '"' + (Math.abs(v - (st.scores[r.id] || 0)) < 1e-9 ? " selected" : "") + ">" + fs(v) + "</option>";
+        return "<tr><td>" + esc(r.label) + (r.hint ? '<span class="hint">' + esc(r.hint) + "</span>" : "") + '</td><td class="c">' + detLabel(r, st.auto[r.id] || 0) + '</td><td class="c"><select class="sc" data-rid="' + esc(r.id) + '" aria-label="' + esc(r.label) + ' 你確認的分數">' + opts + '</select></td><td class="c">' + fs(r.points) + "</td></tr>";
+      }).join("");
+      h += '<p class="verdict pv"></p><table class="weak rub"><thead><tr><th>評分細目</th><th class="c">系統初判</th><th class="c">你確認的分數</th><th class="c">配分</th></tr></thead><tbody>' + rows + "</tbody></table>" +
+        '<div class="coach epc"></div><p class="note">系統只比對關鍵字與公式寫法：你用不同寫法時可能漏判，只是提到名詞但推導錯誤時也可能誤判。請對照下方參考答案，自行調整「你確認的分數」。</p>' + model;
+    } else {
+      h += '<p class="verdict skip">本小題未作答（或不足 10 字）　0 / ' + p.points + " 分</p>" +
+        '<p class="note">空白一定是 0 分。考場上即使只能寫出部分要點、公式或條文，也能拿到部分分數。請先讀參考答案，再試著不看答案重寫。</p>' + model;
+    }
+    div.innerHTML = h + "</div>";
+    div.querySelector("textarea").value = st.text || "（未作答）";
+    div.querySelectorAll("select.sc").forEach(function (sel) {
+      sel.addEventListener("change", function () { st.scores[sel.dataset.rid] = parseFloat(sel.value) || 0; saveSoon(); refreshPaperTotals(); });
+    });
+    return div;
+  }
+  function refreshPaperTotals() {
+    var D = S.paperDone, paper = paperObj(D); if (!paper) return;
+    var t = C.paperTotals(paper, D.mcqResults, D.essayStates);
+    $("rNum").textContent = fs(t.earned);
+    $("rOf").textContent = "／ " + t.possible + " 分" + (t.possible !== 100 ? "（折合百分制約 " + Math.round(t.percent) + " 分）" : "");
+    var st = [];
+    if (paper.mcq.length) st.push("<span>選擇題 <b>" + t.mcq.earned + " / " + t.mcq.possible + "</b> 分（答對 " + t.mcq.ok + "、答錯 " + t.mcq.bad + "、未答 " + t.mcq.skip + "）</span>");
+    if (paper.essays.length) st.push("<span>申論題 <b>" + fs(t.essay.earned) + " / " + t.essay.possible + "</b> 分（已評 " + t.essay.graded + " / " + t.essay.parts + " 小題）</span>");
+    $("rStat").innerHTML = st.join("");
+    renderCoach($("rCoach"), C.feedbackPaper({ paper: paper, totals: t, usedSec: D.usedSec, limitMin: D.limitMin, essayStates: D.essayStates }), { src: COACH_NOTE, noActions: true });
+    if (paper.essays.length) {
+      var eh = $("rEssayHead"); if (eh) eh.textContent = (paper.mcq.length ? "第二部分　" : "") + "申論題　" + fs(t.essay.earned) + " / " + t.essay.possible + " 分";
+      paper.essays.forEach(function (e) {
+        var card = document.querySelector('#rEssay > [data-eid="' + e.id + '"]:not(.epart)'); if (!card) return;
+        card.querySelector(".etot").textContent = "本題得分 " + fs(t.essay.per[e.id].earned) + " / " + e.points;
+        var states = {}; e.parts.forEach(function (p) { var s2 = D.essayStates[e.id][p.id]; if (s2.graded) states[p.id] = s2; });
+        var ef = C.feedbackEssay(e, states), efEl = card.querySelector(".efb"); efEl.hidden = !ef;
+        if (ef) renderCoach(efEl, ef, { src: "本題整體：" + COACH_NOTE, noActions: true });
+        e.parts.forEach(function (p) {
+          var s2 = D.essayStates[e.id][p.id]; if (!s2.graded) return;
+          var pd = document.querySelector('#rEssay .epart[data-eid="' + e.id + '"][data-pid="' + p.id + '"]'); if (!pd) return;
+          var pe = C.summarizeEssay({ parts: [p] }, (function () { var o = {}; o[p.id] = s2.scores; return o; })());
+          pd.querySelector(".pv").textContent = "本小題得分　" + fs(pe.earned) + " / " + p.points + " 分";
+          var pc = pd.querySelector(".epc"), f = C.feedbackEssayPart(p, s2); renderCoach(pc, f.points, {});
+          var hd = document.createElement("p"); hd.className = "head"; hd.textContent = "針對你這小題答案的意見"; pc.insertBefore(hd, pc.firstChild);
+        });
+      });
+    }
+    // 同步成績紀錄（學生調整分數後）
+    var hrec = S.papers.filter(function (x) { return x.ts === D.submittedAt; })[0];
+    if (hrec) { hrec.earned = t.earned; hrec.mcqEarned = t.mcq.earned; hrec.essayEarned = t.essay.earned; }
+    essayState().attempts.forEach(function (a) { if (a.paperTs === D.submittedAt && t.essay.per[a.id]) a.earned = t.essay.per[a.id].earned; });
+    saveSoon();
+  }
+  function textPaperRecord() {
+    var D = S.paperDone, paper = paperObj(D), t = C.paperTotals(paper, D.mcqResults, D.essayStates), L = [];
+    L.push("中國科技大學管理學院 國家考試題庫複習系統　整份考卷紀錄");
+    L.push("考卷：民國 " + D.year + " 年　" + D.subject + "（" + D.exam + (D.category ? "／" + D.category : "") + "）");
+    L.push("日期：" + new Date(D.submittedAt).toLocaleDateString("zh-TW") + "　用時：" + mmss(D.usedSec) + (D.limitMin ? "（限時 " + D.limitMin + " 分鐘）" : "（不計時）"));
+    L.push("總分：" + fs(t.earned) + " / " + t.possible + (paper.mcq.length ? "　選擇題 " + t.mcq.earned + " / " + t.mcq.possible : "") + (paper.essays.length ? "　申論題 " + fs(t.essay.earned) + " / " + t.essay.possible : ""));
+    if (paper.mcq.length) {
+      L.push(""); L.push("選擇題逐題：");
+      paper.mcq.forEach(function (q) { var r = D.mcqResults[q.id]; L.push("  第" + q.question_no + "題　" + (r.gift ? "一律給分" : ({ ok: "答對", bad: "答錯", skip: "未答" })[r.status]) + "　你的答案 " + (r.chosen || "—") + "　正確答案 " + accOf(q).join("或")); });
+    }
+    if (paper.essays.length) {
+      L.push(""); L.push("申論題各小題：");
+      paper.essays.forEach(function (e) { e.parts.forEach(function (p) { var st = D.essayStates[e.id][p.id]; L.push("  第" + e.question_no + "題" + (p.label || "") + "　" + (st.graded ? fs(C.sumPartScores(p, st.scores)) : "0（未作答）") + " / " + p.points + " 分"); }); });
+    }
+    var fb = C.feedbackPaper({ paper: paper, totals: t, usedSec: D.usedSec, limitMin: D.limitMin, essayStates: D.essayStates });
+    L.push(""); L.push("意見與建議（" + fb.headline + "）：");
+    fb.points.forEach(function (p) { L.push("  【" + KIND[p.kind] + "】" + p.text); });
+    return L.join("\n");
+  }
+
   /* ---------- 事件 ---------- */
   $("btnEnter").addEventListener("click", function () { updatePool(); show("vSetup"); });
   $("btnBackCover").addEventListener("click", function () { renderCoverStat(); show("vCover"); });
@@ -836,8 +1282,38 @@ select.sc { width: auto; min-width: 64px; padding: 4px 6px; }
   $("selSubject").addEventListener("change", refreshFilters);
   ["selYear", "selTag"].forEach(function (id) { $(id).addEventListener("change", updatePool); });
   $("modes").addEventListener("change", function () { $("fTag").hidden = curMode() !== "tag"; updatePool(); });
-  $("btnStart").addEventListener("click", startSession);
+  $("btnStart").addEventListener("click", function () { if (curMode() === "exam") startPaper(); else startSession(); });
   $("btnEssayStart").addEventListener("click", startEssay);
+  $("selPaper").addEventListener("change", updatePaperInfo);
+  $("btnPaperResume").addEventListener("click", openPaper);
+  $("btnPaperLast").addEventListener("click", function () { if (renderPaperResult()) show("vPaper"); });
+  $("btnExamBack").addEventListener("click", function () { stopPaperTimer(); clearTimeout(saveTimer); saveTimer = null; save(); updatePool(); show("vSetup"); });
+  $("btnExamSubmit").addEventListener("click", function () { trySubmitPaper($("btnExamSubmit")); });
+  $("btnExamSubmit2").addEventListener("click", function () { trySubmitPaper($("btnExamSubmit2")); });
+  $("xNav").addEventListener("click", function (e) { var b = e.target.closest("button[data-id]"); if (!b) return; var el = $("xq-" + b.dataset.id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); });
+  $("xMcq").addEventListener("change", function (e) {
+    var r = e.target; if (!S.paper || !r || r.type !== "radio") return;
+    var card = r.closest(".xq"); S.paper.answers[card.dataset.id] = r.value; markSel(card); saveSoon(); updateXProgress();
+  });
+  $("xMcq").addEventListener("click", function (e) {
+    var b = e.target.closest(".xclr"); if (!b || !S.paper) return;
+    var card = b.closest(".xq"); delete S.paper.answers[card.dataset.id];
+    card.querySelectorAll("input").forEach(function (i) { i.checked = false; }); markSel(card); saveSoon(); updateXProgress();
+  });
+  $("btnPaperBack").addEventListener("click", function () { updatePool(); renderCoverStat(); show("vSetup"); });
+  $("btnPaperRetake").addEventListener("click", function () {
+    var D = S.paperDone; if (!D) return;
+    var btn = $("btnPaperRetake"), go = function () { btn.textContent = "重做這份考卷"; doStartPaper({ exam: D.exam, category: D.category, subject: D.subject, year: D.year }, D.limitMin); };
+    if (S.paper && paperObj(S.paper)) twoStep(btn, "再按一次確認（會放棄先前未繳卷的考卷）", go); else go();
+  });
+  $("btnPaperPrint").addEventListener("click", function () { try { window.print(); } catch (e) {} });
+  $("btnPaperCopy").addEventListener("click", function () {
+    var t = textPaperRecord(), box = $("rCopyBox");
+    box.value = t; box.hidden = false;
+    var done = function () { $("rMsg").textContent = "已複製文字紀錄。"; };
+    var fallback = function () { box.focus(); box.select(); $("rMsg").textContent = "請按 Ctrl+C（Mac 按 ⌘+C）複製上方文字。"; };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, fallback); else fallback();
+  });
   $("btnEssayBack").addEventListener("click", function () { clearTimeout(saveTimer); saveTimer = null; save(); curEssay = null; updatePool(); show("vSetup"); });
   $("btnEssaySave").addEventListener("click", saveEssayAttempt);
   $("btnEssayDrop").addEventListener("click", function () {
@@ -867,10 +1343,10 @@ select.sc { width: auto; min-width: 64px; padding: 4px 6px; }
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, fallback); else fallback();
   });
   $("btnClear").addEventListener("click", function () {
-    twoStep($("btnClear"), "再按一次確認清除", function () { S = { records: [], wrong: {}, session: null, essay: { drafts: {}, attempts: [] } }; save(); updatePool(); renderCoverStat(); show("vSetup"); });
+    twoStep($("btnClear"), "再按一次確認清除", function () { stopPaperTimer(); S = { records: [], wrong: {}, session: null, essay: { drafts: {}, attempts: [] }, paper: null, paperDone: null, papers: [] }; save(); updatePool(); renderCoverStat(); show("vSetup"); });
   });
   $("btnExport").addEventListener("click", function () {
-    var data = JSON.stringify({ app: "cute-mgmt-moex", version: 2, exported: new Date().toISOString(), records: S.records, wrong: S.wrong, essay: essayState() }, null, 1);
+    var data = JSON.stringify({ app: "cute-mgmt-moex", version: 2, exported: new Date().toISOString(), records: S.records, wrong: S.wrong, essay: essayState(), papers: S.papers }, null, 1);
     try {
       var a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([data], { type: "application/json" }));
@@ -886,7 +1362,7 @@ select.sc { width: auto; min-width: 64px; padding: 4px 6px; }
       try {
         var d = JSON.parse(fr.result);
         if (!d || d.app !== "cute-mgmt-moex" || !Array.isArray(d.records) || typeof d.wrong !== "object") throw new Error("格式不符");
-        S.records = d.records.slice(-5000); S.wrong = d.wrong; S.session = null; S.essay = d.essay && typeof d.essay === "object" ? d.essay : {}; essayState(); save(); updatePool(); renderCoverStat();
+        S.records = d.records.slice(-5000); S.wrong = d.wrong; S.session = null; S.paper = null; S.paperDone = null; S.papers = Array.isArray(d.papers) ? d.papers.slice(-100) : []; S.essay = d.essay && typeof d.essay === "object" ? d.essay : {}; essayState(); save(); updatePool(); renderCoverStat();
         $("backupMsg").textContent = "已匯入 " + d.records.length + " 筆作答紀錄。";
       } catch (err) { $("backupMsg").textContent = "匯入失敗：這不是本系統的備份檔。"; }
       e.target.value = "";
@@ -894,7 +1370,7 @@ select.sc { width: auto; min-width: 64px; padding: 4px 6px; }
     fr.readAsText(f);
   });
 
-  function flushSave() { if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; save(); } }
+  function flushSave() { if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; save(); } else if (view === "vExam" && S.paper) save(); }
   window.addEventListener("pagehide", flushSave);
   document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") flushSave(); });
 

@@ -162,4 +162,63 @@ assert.strictEqual(bc("", "經濟學").length, 75);                  // 不指�
 const cats = {}; bank.questions.forEach(q => q.categories.forEach(c => { cats[q.exam + "|" + c] = true; }));
 Object.keys(cats).forEach(k => { const [ex, c] = k.split("|"); assert.ok(C.buildPool(bank.questions, { category: c }).some(q => q.exam === ex), k); });
 
+
+// ---------- 整份考卷模式 ----------
+const essays = require(path.join(__dirname, '..', 'data', 'essays.json')).essays;
+const ECON = { exam: G3, category: '經建行政', subject: '經濟學' };
+const ps = C.listPapers(bank.questions, essays, ECON);
+assert.deepStrictEqual(ps.map(p => p.year), [115, 114, 113]);                 // 新到舊，每年一份
+ps.forEach(p => { assert.strictEqual(p.mcq, 25); assert.strictEqual(p.mcqPoints, 50); assert.strictEqual(p.essay, 2); assert.strictEqual(p.total, 100); });
+const pp = C.buildPaper(bank.questions, essays, Object.assign({ year: 114 }, ECON));
+assert.strictEqual(pp.mcq.length, 25); assert.strictEqual(pp.essays.length, 2); assert.strictEqual(pp.total, 100);
+assert.ok(pp.mcq.every((q, i) => q.question_no === i + 1), '選擇題依題號排序');
+assert.ok(pp.mcq.every(q => q.year_roc === 114 && q.exam === G3 && q.subject === '經濟學' && q.categories.includes('經建行政')));
+// 類科篩選：金融保險 115 年沒有「經濟學」考卷
+assert.deepStrictEqual(C.listPapers(bank.questions, essays, { exam: G3, category: '金融保險', subject: '經濟學' }).map(p => p.year), [114, 113]);
+// 純選擇題卷、純申論題卷
+const only = C.buildPaper(bank.questions, essays, { exam: '公務人員初等考試', category: '經建行政', subject: '經濟學大意', year: 113 });
+assert.strictEqual(only.mcq.length, 50); assert.strictEqual(only.essays.length, 0); assert.strictEqual(only.total, 100);
+const eo = C.buildPaper(bank.questions, essays, { exam: G3, category: '經建行政', subject: '公共經濟學', year: 113 });
+assert.strictEqual(eo.mcq.length, 0); assert.strictEqual(eo.essays.length, 4); assert.strictEqual(eo.total, 100);
+// 每個（等別、類科、科目、年度）的考卷：滿分一律 50 或 100，且 mcq／essay 都來自同一組合
+const allPapers = {};
+bank.questions.concat(essays).forEach(q => q.categories.forEach(c => { allPapers[[q.exam, c, q.subject, q.year_roc].join('|')] = 1; }));
+Object.keys(allPapers).forEach(k => { const [ex, c, sub, y] = k.split('|'); const p = C.buildPaper(bank.questions, essays, { exam: ex, category: c, subject: sub, year: y }); assert.ok(p.total === 50 || p.total === 100, k + ' 總分 ' + p.total); assert.ok(p.mcq.length + p.essays.length > 0); });
+// 繳卷評分：全對的選擇題、空白的申論題
+const KEY114 = 'BACACBBCDADABDACBCADBBADB';
+const ansAll = {}; pp.mcq.forEach((q, i) => { ansAll[q.id] = KEY114[i]; });
+let g = C.gradePaper(pp, ansAll, {});
+let tot = C.paperTotals(pp, g.mcqResults, g.essayStates);
+assert.strictEqual(tot.mcq.earned, 50);                                         // 以標準答案作答，選擇題 25 題 × 2 分 = 50 分
+assert.strictEqual(tot.mcq.ok, 25);
+// 申論題：參考答案本身拿滿分（用 model_answer 去 HTML 後作答）
+const texts = {}; pp.essays.forEach(e => { texts[e.id] = {}; e.parts.forEach(p => { texts[e.id][p.id] = C.stripHtml(p.model_answer); }); });
+g = C.gradePaper(pp, ansAll, texts); tot = C.paperTotals(pp, g.mcqResults, g.essayStates);
+assert.strictEqual(tot.essay.possible, 50); assert.ok(tot.essay.earned >= 45, '參考答案應接近滿分：' + tot.essay.earned);
+assert.strictEqual(tot.essay.blank, 0); assert.strictEqual(tot.earned, tot.mcq.earned + tot.essay.earned);
+// 全空白：0 分，申論題小題全部視為未作答
+g = C.gradePaper(pp, {}, {}); tot = C.paperTotals(pp, g.mcqResults, g.essayStates);
+assert.strictEqual(tot.earned, 0); assert.strictEqual(tot.mcq.skip, 25); assert.strictEqual(tot.essay.blank, tot.essay.parts); assert.strictEqual(tot.essay.graded, 0);
+// 不足 10 字的申論作答視為未作答
+g = C.gradePaper(pp, {}, { [pp.essays[0].id]: { [pp.essays[0].parts[0].id]: '不知道' } });
+assert.strictEqual(g.essayStates[pp.essays[0].id][pp.essays[0].parts[0].id].graded, false);
+// 學生調整分數後總分連動
+g = C.gradePaper(pp, ansAll, texts);
+const totFull = C.paperTotals(pp, g.mcqResults, g.essayStates);
+const e0 = pp.essays[0], p0 = e0.parts[0]; Object.keys(g.essayStates[e0.id][p0.id].scores).forEach(k => { g.essayStates[e0.id][p0.id].scores[k] = 0; });
+const tot2 = C.paperTotals(pp, g.mcqResults, g.essayStates); assert.ok(tot2.essay.earned <= totFull.essay.earned - 1);
+// 整份考卷回饋
+const fbA = C.feedbackPaper({ paper: pp, totals: C.paperTotals(pp, ...Object.values(C.gradePaper(pp, ansAll, texts))), usedSec: 3000, limitMin: 120, essayStates: C.gradePaper(pp, ansAll, texts).essayStates });
+assert.ok(fbA.points.length > 0 && /分/.test(fbA.headline));
+g = C.gradePaper(pp, {}, {}); const fbB = C.feedbackPaper({ paper: pp, totals: C.paperTotals(pp, g.mcqResults, g.essayStates), usedSec: 7200, limitMin: 120, essayStates: g.essayStates });
+assert.strictEqual(fbB.level, 'weak');
+assert.ok(fbB.points.some(p => p.kind === 'warn' && /沒作答/.test(p.text)));
+assert.ok(fbB.points.some(p => /用滿/.test(p.text)));
+assert.ok(fbB.points.some(p => /失分最多/.test(p.text)));
+// 選擇題與申論題都偏低時，不可說「沒有偏廢」
+assert.ok(!fbB.points.some(p => p.kind === 'good' && /沒有明顯偏廢/.test(p.text)));
+const partialPaper = C.buildPaper(bank.questions, essays, { exam: '公務人員普通考試', category: '財稅行政', subject: '民法概要', year: 113 });
+if (partialPaper.total < 100) { const g3 = C.gradePaper(partialPaper, {}, {}); assert.ok(C.feedbackPaper({ paper: partialPaper, totals: C.paperTotals(partialPaper, g3.mcqResults, g3.essayStates), usedSec: 0, limitMin: 0, essayStates: g3.essayStates }).points.some(p => /百分制/.test(p.text))); }
+assert.strictEqual(C.paperKey({ exam: 'a', category: 'b', subject: 'c', year: 1 }), 'a|b|c|1');
+
 console.log("core tests passed (" + bank.questions.length + " questions)");
